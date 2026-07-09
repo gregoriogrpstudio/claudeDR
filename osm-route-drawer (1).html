@@ -1,0 +1,1748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Route Drawer — OpenStreetMap</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --ink: #1c2128;
+    --panel: #21262d;
+    --panel-line: #30363d;
+    --paper: #f4f2ee;
+    --route: #e6007e;
+    --accent: #ffb703;
+    --muted: #8b949e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    overflow: hidden;
+  }
+  #map { position: absolute; inset: 0; z-index: 0; }
+
+  .panel {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 1000;
+    background: var(--panel);
+    color: #e6edf3;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+    width: 268px;
+    max-height: calc(100vh - 28px);
+    overflow-y: auto;
+    border: 1px solid var(--panel-line);
+  }
+  .panel-header { padding: 12px 14px 10px; border-bottom: 1px solid var(--panel-line); }
+  .panel-header .eyebrow {
+    font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--muted); margin: 0 0 2px;
+  }
+  .panel-header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+  .section { padding: 12px 14px; border-bottom: 1px solid var(--panel-line); }
+  .section:last-child { border-bottom: none; }
+  .section-label {
+    font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--muted); margin: 0 0 8px;
+  }
+  .mode-toggle { display: flex; flex-wrap: wrap; background: #161b22; border-radius: 8px; padding: 3px; gap: 3px; }
+  .mode-btn {
+    flex: 1 1 45%; border: none; background: transparent; color: var(--muted);
+    padding: 7px 6px; font-size: 12px; font-weight: 600; border-radius: 6px; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .mode-btn.active { background: var(--route); color: white; }
+  .profile-row { display: none; gap: 6px; margin-top: 8px; }
+  .profile-row.visible { display: flex; }
+  .profile-btn {
+    flex: 1; border: 1px solid var(--panel-line); background: #161b22; color: var(--muted);
+    padding: 6px 4px; font-size: 11.5px; border-radius: 6px; cursor: pointer;
+  }
+  .profile-btn.active { border-color: var(--accent); color: var(--accent); }
+  .detail-row { display: none; gap: 6px; margin-top: 8px; }
+  .detail-row.visible { display: flex; }
+  .detail-btn {
+    flex: 1; border: 1px solid var(--panel-line); background: #161b22; color: var(--muted);
+    padding: 6px 4px; font-size: 11px; border-radius: 6px; cursor: pointer;
+  }
+  .detail-btn.active { border-color: var(--accent); color: var(--accent); }
+  .shape-type-row { display: none; gap: 6px; margin-top: 8px; }
+  .shape-type-row.visible { display: flex; }
+  .shape-btn {
+    flex: 1; border: 1px solid var(--panel-line); background: #161b22; color: var(--muted);
+    padding: 6px 4px; font-size: 11.5px; border-radius: 6px; cursor: pointer;
+  }
+  .shape-btn.active { border-color: var(--accent); color: var(--accent); }
+  .stats-block { display: none; }
+  .stats-block.visible { display: block; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn.hidden { display: none; }
+  .btn {
+    border: 1px solid var(--panel-line); background: #161b22; color: #e6edf3;
+    padding: 7px 10px; font-size: 12.5px; border-radius: 7px; cursor: pointer;
+    flex: 1; min-width: 70px; font-weight: 500;
+  }
+  .btn:hover { border-color: #4b5563; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.primary { background: var(--route); border-color: var(--route); color: white; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline; font-family: "SF Mono", "Menlo", monospace; }
+  .stat-row .label { font-size: 11px; color: var(--muted); }
+  .stat-row .value { font-size: 15px; font-weight: 600; }
+  .hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 8px; }
+
+  #status-toast {
+    position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(12px);
+    background: var(--panel); color: #e6edf3; padding: 8px 16px; border-radius: 8px;
+    font-size: 12.5px; border: 1px solid var(--panel-line); z-index: 1000;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+    max-width: min(90vw, 420px); text-align: center; word-break: break-word;
+  }
+  #status-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .leaflet-container.freehand-cursor { cursor: crosshair; }
+  .leaflet-container.snap-cursor { cursor: cell; }
+  .leaflet-container.shapes-cursor { cursor: crosshair; }
+  body.ctrl-held .leaflet-container.freehand-cursor,
+  body.ctrl-held .leaflet-container.snap-cursor,
+  body.ctrl-held .leaflet-container.shapes-cursor { cursor: not-allowed; }
+  body.ctrl-held .anchor-dot { background: #ff4757; cursor: pointer; }
+  .shape-label {
+    background: rgba(33,38,45,0.92) !important;
+    border: none !important;
+    color: #e6edf3 !important;
+    font-family: "SF Mono", "Menlo", monospace;
+    font-size: 11px !important;
+    padding: 3px 7px !important;
+    border-radius: 5px !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3) !important;
+  }
+  .shape-label::before { display: none !important; }
+
+  body.shift-held .leaflet-container { cursor: help; }
+
+  /* ---- Explore features panel ---- */
+  .explore-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .explore-row label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+  #radius-range { flex: 1; accent-color: var(--accent); }
+  #radius-range-value { font-family: "SF Mono", "Menlo", monospace; font-size: 11.5px; min-width: 44px; text-align: right; }
+  .type-filters { display: flex; gap: 10px; margin-bottom: 8px; }
+  .type-filter { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: #e6edf3; cursor: pointer; user-select: none; }
+  .type-filter input { accent-color: var(--accent); cursor: pointer; }
+  .search-row { display: flex; gap: 6px; margin-bottom: 6px; }
+  #name-search-input {
+    flex: 1; background: #161b22; color: #e6edf3; border: 1px solid var(--panel-line);
+    border-radius: 6px; padding: 6px 8px; font-size: 12px;
+  }
+  #name-search-btn { border: 1px solid var(--panel-line); background: #161b22; color: #e6edf3; border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  #explore-status { font-family: "SF Mono", "Menlo", monospace; font-size: 10.5px; color: var(--muted); margin-bottom: 8px; }
+  #results-list {
+    max-height: 240px; overflow-y: auto; border: 1px solid var(--panel-line); border-radius: 8px;
+    background: #161b22; margin-bottom: 8px;
+  }
+  .result-empty { padding: 16px 12px; text-align: center; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .result-item { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--panel-line); cursor: pointer; }
+  .result-item:last-child { border-bottom: none; }
+  .result-item:hover { background: #1c2128; }
+  .result-item.selected { background: rgba(230, 0, 126, 0.15); }
+  .result-item input[type=checkbox] { margin-top: 2px; accent-color: var(--route); flex-shrink: 0; }
+  .result-glyph { font-size: 12px; width: 14px; text-align: center; flex-shrink: 0; margin-top: 1px; }
+  .result-glyph.pt { color: #5FA6BD; }
+  .result-glyph.ln { color: #7FAE83; }
+  .result-glyph.pg { color: #ffb703; }
+  .result-text { min-width: 0; }
+  .result-name { font-size: 12px; font-weight: 600; line-height: 1.3; word-break: break-word; }
+  .result-tag { font-family: "SF Mono", "Menlo", monospace; font-size: 10px; color: var(--muted); margin-top: 1px; }
+  .explore-actions { display: flex; gap: 6px; }
+
+  .anchor-dot {
+    width: 14px; height: 14px;
+    background: var(--route);
+    border: 2px solid white;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.45);
+    cursor: grab;
+    transition: transform 0.1s;
+  }
+  .anchor-dot:hover { transform: scale(1.25); }
+  .anchor-dot.dragging { cursor: grabbing; }
+
+  @media (max-width: 480px) {
+    .panel { width: calc(100vw - 28px); }
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="panel">
+  <div class="panel-header">
+    <p class="eyebrow">OpenStreetMap</p>
+    <h1>Route Drawer</h1>
+  </div>
+
+  <div class="section">
+    <p class="section-label">Draw mode</p>
+    <div class="mode-toggle">
+      <button class="mode-btn active" data-mode="freehand">Freehand</button>
+      <button class="mode-btn" data-mode="snap">Snap</button>
+      <button class="mode-btn" data-mode="shapes">Shapes</button>
+      <button class="mode-btn" data-mode="navigate">Navigate</button>
+    </div>
+    <div class="profile-row" id="profile-row">
+      <button class="profile-btn active" data-profile="foot">Walk</button>
+      <button class="profile-btn" data-profile="bike">Bike</button>
+      <button class="profile-btn" data-profile="driving">Drive</button>
+    </div>
+    <div class="detail-row visible" id="detail-row">
+      <button class="detail-btn" data-tolerance="16">Fewer points</button>
+      <button class="detail-btn active" data-tolerance="8">Balanced</button>
+      <button class="detail-btn" data-tolerance="3">More points</button>
+    </div>
+    <div class="shape-type-row" id="shape-type-row">
+      <button class="shape-btn active" data-shape="rectangle">Rectangle</button>
+      <button class="shape-btn" data-shape="circle">Circle</button>
+      <button class="shape-btn" data-shape="freeform">Freeform</button>
+    </div>
+    <p class="hint" id="mode-hint">Click and drag to draw freely — your stroke becomes a few editable points. Hold Ctrl (Cmd on Mac) to safely drag or remove points without adding new ones — click a point to remove it, or drag it to reposition.</p>
+  </div>
+
+  <div class="section">
+    <div class="stats-block visible" id="route-stats">
+      <p class="section-label">Route</p>
+      <div class="stat-row">
+        <span class="label">Distance</span>
+        <span class="value" id="distance-value">0.00 km</span>
+      </div>
+      <div class="stat-row" style="margin-top:6px;">
+        <span class="label">Saved routes</span>
+        <span class="value" id="saved-count-value">0</span>
+      </div>
+    </div>
+    <div class="stats-block" id="shape-stats">
+      <p class="section-label">Shape</p>
+      <div class="stat-row">
+        <span class="label">Area</span>
+        <span class="value" id="area-value">—</span>
+      </div>
+      <div class="stat-row" id="radius-row" style="margin-top:6px; display:none;">
+        <span class="label">Radius</span>
+        <span class="value" id="radius-value">—</span>
+      </div>
+      <div class="stat-row" style="margin-top:6px;">
+        <span class="label">Saved shapes</span>
+        <span class="value" id="saved-shapes-value">0</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="actions">
+      <button class="btn" id="new-route-btn" disabled>Finish &amp; start new</button>
+      <button class="btn" id="undo-btn" disabled>Undo</button>
+      <button class="btn" id="clear-btn" disabled>Clear</button>
+      <button class="btn primary" id="export-btn" disabled>Export KML</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <p class="section-label">Explore features</p>
+    <div class="explore-row">
+      <label>Radius</label>
+      <input type="range" id="radius-range" min="50" max="1000" step="10" value="300">
+      <span id="radius-range-value">300 m</span>
+    </div>
+    <div class="type-filters">
+      <label class="type-filter"><input type="checkbox" id="filter-point" checked> Points</label>
+      <label class="type-filter"><input type="checkbox" id="filter-line" checked> Lines</label>
+      <label class="type-filter"><input type="checkbox" id="filter-polygon" checked> Areas</label>
+    </div>
+    <div class="search-row">
+      <input type="text" id="name-search-input" placeholder="Search by name…">
+      <button id="name-search-btn">Go</button>
+    </div>
+    <p id="explore-status">Click the map to search nearby, or search by name.</p>
+    <div id="results-list"><div class="result-empty">No results yet.</div></div>
+    <div class="explore-actions">
+      <button class="btn" id="select-all-btn" disabled>Select all</button>
+      <button class="btn" id="select-none-btn" disabled>Select none</button>
+      <button class="btn primary" id="export-features-btn" disabled>Export selected</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <p class="hint" style="margin-top:0;">Tip: click the map (or Shift-click while drawing) to find nearby features — lakes, parks, buildings, roads. Check the ones you want and export them together as one KML, or search by name instead of clicking.</p>
+  </div>
+</div>
+
+<div id="status-toast"></div>
+
+<script>
+  const map = L.map('map', { zoomControl: true }).setView([55.6761, 12.5683], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  const mapContainer = map.getContainer();
+  const OSRM_BASE = 'https://router.project-osrm.org/route/v1';
+
+  // ---- State ----
+  let mode = 'freehand';        // 'freehand' | 'snap'
+  let profile = 'foot';         // 'foot' | 'bike' | 'driving'
+  let anchors = [];             // ordered [{ id, marker }]
+  let segments = [];            // length anchors.length-1: { type, profile, geometry:[[lat,lng],...] }
+  let history = [];             // serializable snapshots for undo
+  let anchorIdCounter = 0;
+  let isDrawingFreehand = false;
+  let liveStrokeBuffer = null;
+  let lastFreehandPoint = null;
+  let currentFullRoute = [];
+  let simplifyTolerance = 8; // px, for freehand stroke vertex reduction
+  let completedRoutes = [];  // finished routes: { points: [[lat,lng],...] } — rendered as static muted lines
+
+  let shapeType = 'rectangle';    // 'rectangle' | 'circle' | 'freeform'
+  let shapes = [];                // finished shapes: { id, type, layer, points, center, radiusM, areaSqM }
+  let shapeIdCounter = 0;
+  let isDrawingShape = false;
+  let shapeDrawStart = null;      // [lat,lng] — start corner / center
+  let shapeLivePreview = null;    // Leaflet layer used for live preview
+  let shapeFreeformBuffer = null; // array of [lat,lng] while drawing freeform
+  let lastShapePoint = null;      // containerPoint for freeform throttling
+
+  // ---- Explore features state ----
+  let exploreRadius = 300;
+  let exploreTypeFilters = { point: true, line: true, polygon: true };
+  let exploreFeatures = [];        // currently found features: { id, geomType, coords/parts, tags }
+  let exploreLayerById = {};       // id -> Leaflet layer
+  let exploreSelectedIds = new Set();
+  let exploreHoveredId = null;
+  let exploreRequestToken = 0;
+  let exploreSearchMarker = null;
+  let exploreSearchRing = null;
+  const exploreResultsLayer = L.layerGroup().addTo(map);
+
+  const routeLineCasing = L.polyline([], { color: '#ffffff', weight: 7, opacity: 0.9, lineJoin: 'round', lineCap: 'round' }).addTo(map);
+  const routeLine = L.polyline([], { color: '#e6007e', weight: 4, opacity: 0.95, lineJoin: 'round', lineCap: 'round' }).addTo(map);
+
+  const distanceValueEl = document.getElementById('distance-value');
+  const savedCountValueEl = document.getElementById('saved-count-value');
+  const newRouteBtn = document.getElementById('new-route-btn');
+  const undoBtn = document.getElementById('undo-btn');
+  const clearBtn = document.getElementById('clear-btn');
+  const exportBtn = document.getElementById('export-btn');
+  const toast = document.getElementById('status-toast');
+  const modeHint = document.getElementById('mode-hint');
+  const profileRow = document.getElementById('profile-row');
+  const detailRow = document.getElementById('detail-row');
+  const shapeTypeRow = document.getElementById('shape-type-row');
+  const routeStatsBlock = document.getElementById('route-stats');
+  const shapeStatsBlock = document.getElementById('shape-stats');
+  const areaValueEl = document.getElementById('area-value');
+  const radiusRowEl = document.getElementById('radius-row');
+  const radiusValueEl = document.getElementById('radius-value');
+  const savedShapesValueEl = document.getElementById('saved-shapes-value');
+
+  function showToast(msg, duration = 2200) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.remove('show'), duration);
+  }
+
+  // ---- Anchor markers ----
+  function createAnchorMarker(latlng) {
+    const id = anchorIdCounter++;
+    const marker = L.marker(latlng, {
+      draggable: true,
+      bubblingMouseEvents: false,
+      icon: L.divIcon({ className: 'anchor-dot', iconSize: [14, 14] })
+    }).addTo(map);
+    marker.on('dragstart', () => { snapshotForUndo(); marker.getElement()?.classList.add('dragging'); });
+    marker.on('drag', () => onAnchorDrag(id));
+    marker.on('dragend', () => { marker.getElement()?.classList.remove('dragging'); onAnchorDragEnd(id); });
+    marker.on('click', (e) => {
+      if (e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey)) {
+        L.DomEvent.stopPropagation(e);
+        deleteAnchor(id);
+      }
+    });
+    return { id, marker };
+  }
+
+  function findIndexById(id) { return anchors.findIndex(a => a.id === id); }
+  function llArr(latlng) { return [latlng.lat, latlng.lng]; }
+
+  // ---- Path simplification (Ramer-Douglas-Peucker), operates on [x,y] pixel points ----
+  function perpendicularDistance(pt, lineStart, lineEnd) {
+    let dx = lineEnd[0] - lineStart[0], dy = lineEnd[1] - lineStart[1];
+    if (dx === 0 && dy === 0) {
+      dx = pt[0] - lineStart[0]; dy = pt[1] - lineStart[1];
+      return Math.sqrt(dx*dx + dy*dy);
+    }
+    const t = ((pt[0]-lineStart[0])*dx + (pt[1]-lineStart[1])*dy) / (dx*dx + dy*dy);
+    const projX = lineStart[0] + t*dx, projY = lineStart[1] + t*dy;
+    const ddx = pt[0]-projX, ddy = pt[1]-projY;
+    return Math.sqrt(ddx*ddx + ddy*ddy);
+  }
+
+  function simplifyRDP(points, epsilon) {
+    if (points.length < 3) return points.slice();
+    let dmax = 0, index = 0;
+    const end = points.length - 1;
+    for (let i = 1; i < end; i++) {
+      const d = perpendicularDistance(points[i], points[0], points[end]);
+      if (d > dmax) { dmax = d; index = i; }
+    }
+    if (dmax > epsilon) {
+      const left = simplifyRDP(points.slice(0, index+1), epsilon);
+      const right = simplifyRDP(points.slice(index), epsilon);
+      return left.slice(0, -1).concat(right);
+    }
+    return [points[0], points[end]];
+  }
+
+  function simplifyLatLngStroke(latlngPoints, toleranceCss) {
+    const pixelPts = latlngPoints.map(ll => {
+      const p = map.latLngToContainerPoint(L.latLng(ll[0], ll[1]));
+      return [p.x, p.y];
+    });
+    const simplifiedPixels = simplifyRDP(pixelPts, toleranceCss);
+    const simplified = simplifiedPixels.map(p => {
+      const ll = map.containerPointToLatLng(L.point(p[0], p[1]));
+      return [ll.lat, ll.lng];
+    });
+    // keep exact original endpoints, since re-projection can introduce tiny drift
+    simplified[0] = latlngPoints[0];
+    simplified[simplified.length-1] = latlngPoints[latlngPoints.length-1];
+    return simplified;
+  }
+
+  // ---- Rendering ----
+  function renderRoute(extraPreview) {
+    const full = [];
+    for (let i = 0; i < segments.length; i++) {
+      const geo = segments[i].geometry;
+      if (i === 0) full.push(...geo);
+      else full.push(...geo.slice(1));
+    }
+    if (full.length === 0 && anchors.length >= 1) {
+      full.push(llArr(anchors[0].marker.getLatLng()));
+    }
+    let displayFull = full;
+    if (extraPreview && extraPreview.length) {
+      displayFull = full.concat(extraPreview.slice(1));
+    }
+    routeLine.setLatLngs(displayFull);
+    routeLineCasing.setLatLngs(displayFull);
+    currentFullRoute = full;
+    updateDistance(displayFull);
+    updateButtons();
+  }
+
+  function haversine(a, b) {
+    const R = 6371000;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(b[0] - a[0]);
+    const dLng = toRad(b[1] - a[1]);
+    const lat1 = toRad(a[0]);
+    const lat2 = toRad(b[0]);
+    const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function updateDistance(points) {
+    let d = 0;
+    for (let i = 1; i < points.length; i++) d += haversine(points[i-1], points[i]);
+    const km = d / 1000;
+    distanceValueEl.textContent = km < 1 ? `${Math.round(km*1000)} m` : `${km.toFixed(2)} km`;
+  }
+
+  // ---- Area geometry for shapes ----
+  function projectToLocalMeters(latlngs, ref) {
+    const R = 6371000;
+    const lat0 = ref[0] * Math.PI / 180;
+    const lng0 = ref[1] * Math.PI / 180;
+    return latlngs.map(ll => {
+      const lat = ll[0] * Math.PI / 180;
+      const lng = ll[1] * Math.PI / 180;
+      const x = R * (lng - lng0) * Math.cos(lat0);
+      const y = R * (lat - lat0);
+      return [x, y];
+    });
+  }
+
+  function polygonAreaSqMeters(latlngs) {
+    if (latlngs.length < 3) return 0;
+    const pts = projectToLocalMeters(latlngs, latlngs[0]);
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[(i + 1) % pts.length];
+      sum += x1 * y2 - x2 * y1;
+    }
+    return Math.abs(sum) / 2;
+  }
+
+  function formatArea(sqm) {
+    if (sqm < 10000) return `${Math.round(sqm)} m²`;
+    return `${(sqm / 1e6).toFixed(3)} km²`;
+  }
+
+  function formatRadius(m) {
+    return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`;
+  }
+
+  function circleToPolygon(center, radiusMeters, numPoints) {
+    const R = 6371000;
+    const lat1 = center[0] * Math.PI / 180, lng1 = center[1] * Math.PI / 180;
+    const angDist = radiusMeters / R;
+    const pts = [];
+    for (let i = 0; i < numPoints; i++) {
+      const bearing = (i / numPoints) * 2 * Math.PI;
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(angDist) + Math.cos(lat1) * Math.sin(angDist) * Math.cos(bearing));
+      const lng2 = lng1 + Math.atan2(
+        Math.sin(bearing) * Math.sin(angDist) * Math.cos(lat1),
+        Math.cos(angDist) - Math.sin(lat1) * Math.sin(lat2)
+      );
+      pts.push([lat2 * 180 / Math.PI, lng2 * 180 / Math.PI]);
+    }
+    pts.push(pts[0]);
+    return pts;
+  }
+
+  function escapeXML(str) {
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function slugify(s) {
+    return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'feature';
+  }
+
+  function updateButtons() {
+    undoBtn.disabled = history.length === 0;
+    clearBtn.disabled = mode === 'shapes' ? shapes.length === 0 : anchors.length === 0;
+    newRouteBtn.disabled = mode === 'shapes' || anchors.length === 0;
+    exportBtn.disabled = currentFullRoute.length < 2 && completedRoutes.length === 0 && shapes.length === 0;
+    savedCountValueEl.textContent = String(completedRoutes.length);
+    savedShapesValueEl.textContent = String(shapes.length);
+  }
+
+  // ---- Undo (serializable snapshots) ----
+  function snapshotForUndo() {
+    history.push({
+      kind: 'route',
+      anchors: anchors.map(a => llArr(a.marker.getLatLng())),
+      segments: segments.map(s => ({ type: s.type, profile: s.profile, geometry: s.geometry.map(p => [p[0], p[1]]) }))
+    });
+    if (history.length > 60) history.shift();
+  }
+
+  function restoreState(state) {
+    anchors.forEach(a => map.removeLayer(a.marker));
+    anchors = state.anchors.map(ll => createAnchorMarker(ll));
+    segments = state.segments.map(s => ({ type: s.type, profile: s.profile, geometry: s.geometry.map(p => [p[0], p[1]]) }));
+    renderRoute();
+  }
+
+  function serializeShape(s) {
+    if (s.type === 'circle') return { type: 'circle', center: s.center.slice(), radiusM: s.radiusM };
+    return { type: s.type, points: s.points.map(p => [p[0], p[1]]) };
+  }
+
+  function snapshotShapesForUndo() {
+    history.push({ kind: 'shapes', shapes: shapes.map(serializeShape) });
+    if (history.length > 60) history.shift();
+  }
+
+  function restoreShapesState(state) {
+    shapes.forEach(s => map.removeLayer(s.layer));
+    shapes = [];
+    state.shapes.forEach(data => addShape(data));
+    updateButtons();
+  }
+
+  undoBtn.addEventListener('click', () => {
+    if (!history.length) return;
+    const state = history.pop();
+    if (state.kind === 'shapes') restoreShapesState(state);
+    else restoreState(state);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    if (mode === 'shapes') {
+      if (!shapes.length) return;
+      snapshotShapesForUndo();
+      shapes.forEach(s => map.removeLayer(s.layer));
+      shapes = [];
+      updateButtons();
+      showToast('Shapes cleared');
+      return;
+    }
+    if (anchors.length) snapshotForUndo();
+    anchors.forEach(a => map.removeLayer(a.marker));
+    anchors = [];
+    segments = [];
+    renderRoute();
+    showToast('Route cleared');
+  });
+
+  // ---- Shape creation / deletion ----
+  function addShape(data) {
+    const id = shapeIdCounter++;
+    let layer, areaSqM, radiusM = null, points = null, center = null;
+
+    if (data.type === 'circle') {
+      center = data.center;
+      radiusM = data.radiusM;
+      areaSqM = Math.PI * radiusM * radiusM;
+      layer = L.circle(center, {
+        radius: radiusM, color: '#2f81f7', weight: 2,
+        fillColor: '#2f81f7', fillOpacity: 0.18, bubblingMouseEvents: false
+      }).addTo(map);
+      layer.bindTooltip(`${formatArea(areaSqM)} · r ${formatRadius(radiusM)}`, {
+        permanent: true, direction: 'center', className: 'shape-label'
+      });
+    } else {
+      points = data.points.map(p => [p[0], p[1]]);
+      areaSqM = polygonAreaSqMeters(points);
+      layer = L.polygon(points, {
+        color: '#2f81f7', weight: 2, fillColor: '#2f81f7', fillOpacity: 0.18, bubblingMouseEvents: false
+      }).addTo(map);
+      layer.bindTooltip(formatArea(areaSqM), { permanent: true, direction: 'center', className: 'shape-label' });
+    }
+
+    layer.on('click', (e) => {
+      if (e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey)) {
+        L.DomEvent.stopPropagation(e);
+        deleteShape(id);
+      }
+    });
+
+    const shape = { id, type: data.type, layer, areaSqM, radiusM, points, center };
+    shapes.push(shape);
+    updateButtons();
+    return shape;
+  }
+
+  function deleteShape(id) {
+    const idx = shapes.findIndex(s => s.id === id);
+    if (idx === -1) return;
+    snapshotShapesForUndo();
+    map.removeLayer(shapes[idx].layer);
+    shapes.splice(idx, 1);
+    updateButtons();
+    showToast('Shape removed');
+  }
+
+  // ---- Finish current route, start a fresh one ----
+  function finishRoute() {
+    if (anchors.length === 0) return;
+    const points = currentFullRoute.slice();
+    anchors.forEach(a => map.removeLayer(a.marker));
+    if (points.length > 1) {
+      L.polyline(points, { color: '#ffffff', weight: 6, opacity: 0.55, interactive: false }).addTo(map);
+      L.polyline(points, { color: '#6c7a89', weight: 3, opacity: 0.9, interactive: false, dashArray: '2 6' }).addTo(map);
+      completedRoutes.push({ points });
+    }
+    anchors = [];
+    segments = [];
+    history = [];
+    renderRoute();
+    showToast('Route saved — drawing a new one');
+  }
+  newRouteBtn.addEventListener('click', finishRoute);
+
+  // ---- OSRM helper ----
+  async function fetchOSRM(start, end, prof) {
+    const url = `${OSRM_BASE}/${prof}/${start[1]},${start[0]};${end[1]},${end[0]}?overview=full&geometries=geojson`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.code !== 'Ok' || !data.routes || !data.routes.length) throw new Error('no route');
+    return data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+  }
+
+  // ---- Dragging existing points ----
+  function onAnchorDrag(id) {
+    const idx = findIndexById(id);
+    const ll = llArr(anchors[idx].marker.getLatLng());
+    if (idx > 0) {
+      const seg = segments[idx-1];
+      seg.geometry = [seg.geometry[0], ll];
+    }
+    if (idx < segments.length) {
+      const seg = segments[idx];
+      seg.geometry = [ll, seg.geometry[seg.geometry.length-1]];
+    }
+    renderRoute();
+  }
+
+  async function onAnchorDragEnd(id) {
+    const idx = findIndexById(id);
+    const tasks = [];
+    if (idx > 0 && segments[idx-1].type === 'snap') tasks.push(resnapSegment(idx-1));
+    if (idx < segments.length && segments[idx].type === 'snap') tasks.push(resnapSegment(idx));
+    if (tasks.length) {
+      showToast('Re-snapping to roads…', 4000);
+      await Promise.all(tasks);
+      toast.classList.remove('show');
+    }
+    renderRoute();
+  }
+
+  async function resnapSegment(i) {
+    const seg = segments[i];
+    const a = llArr(anchors[i].marker.getLatLng());
+    const b = llArr(anchors[i+1].marker.getLatLng());
+    try {
+      seg.geometry = await fetchOSRM(a, b, seg.profile || profile);
+    } catch (err) {
+      seg.geometry = [a, b];
+      showToast('Could not re-snap that segment — using a straight line.');
+    }
+  }
+
+  // ---- Deleting a point ----
+  async function deleteAnchor(id) {
+    const idx = findIndexById(id);
+    if (idx === -1) return;
+    snapshotForUndo();
+    map.removeLayer(anchors[idx].marker);
+    const hasPrev = idx > 0;
+    const hasNext = idx < anchors.length - 1;
+    anchors.splice(idx, 1);
+
+    if (hasPrev && hasNext) {
+      const segBefore = segments[idx-1];
+      const segAfter = segments[idx];
+      const preferSnap = segBefore.type === 'snap' || segAfter.type === 'snap';
+      const prof = segBefore.profile || segAfter.profile || profile;
+      const startPt = segBefore.geometry[0];
+      const endPt = segAfter.geometry[segAfter.geometry.length-1];
+      const newSeg = { type: preferSnap ? 'snap' : 'freehand', profile: prof, geometry: [startPt, endPt] };
+      segments.splice(idx-1, 2, newSeg);
+      renderRoute();
+      if (preferSnap) {
+        showToast('Re-snapping to roads…', 4000);
+        try { newSeg.geometry = await fetchOSRM(startPt, endPt, prof); }
+        catch (e) { showToast('Could not re-snap — using a straight line.'); }
+        renderRoute();
+      }
+    } else if (hasPrev && !hasNext) {
+      segments.splice(idx-1, 1);
+      renderRoute();
+    } else if (!hasPrev && hasNext) {
+      segments.splice(0, 1);
+      renderRoute();
+    } else {
+      renderRoute();
+    }
+  }
+
+  // ---- Mode / profile switching ----
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      mode = btn.dataset.mode;
+      profileRow.classList.toggle('visible', mode === 'snap');
+      detailRow.classList.toggle('visible', mode === 'freehand');
+      shapeTypeRow.classList.toggle('visible', mode === 'shapes');
+      routeStatsBlock.classList.toggle('visible', mode !== 'shapes');
+      shapeStatsBlock.classList.toggle('visible', mode === 'shapes');
+      newRouteBtn.classList.toggle('hidden', mode === 'shapes' || mode === 'navigate');
+      mapContainer.classList.toggle('freehand-cursor', mode === 'freehand');
+      mapContainer.classList.toggle('snap-cursor', mode === 'snap');
+      mapContainer.classList.toggle('shapes-cursor', mode === 'shapes');
+      if (mode === 'freehand') {
+        modeHint.textContent = 'Click and drag to draw freely — your stroke becomes a few editable points. Hold Ctrl (Cmd on Mac) to safely drag or remove points without adding new ones — click a point to remove it, or drag it to reposition.';
+      } else if (mode === 'snap') {
+        modeHint.textContent = 'Click points on the map — the route snaps to nearby roads and paths. Hold Ctrl (Cmd on Mac) to safely drag or remove points without adding new ones — click a point to remove it, or drag it to reposition.';
+      } else if (mode === 'shapes') {
+        modeHint.textContent = 'Click and drag to draw a shape. Hold Ctrl (Cmd on Mac) and click a shape to remove it.';
+      } else {
+        modeHint.textContent = 'Nothing draws here — pan and zoom freely. Click any map feature (lake, park, building, road…) to identify and export it.';
+      }
+      map.dragging.enable();
+      updateButtons();
+    });
+  });
+  mapContainer.classList.add('freehand-cursor');
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Control' || e.key === 'Meta') document.body.classList.add('ctrl-held');
+    if (e.key === 'Shift') document.body.classList.add('shift-held');
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Control' || e.key === 'Meta') document.body.classList.remove('ctrl-held');
+    if (e.key === 'Shift') document.body.classList.remove('shift-held');
+  });
+  window.addEventListener('blur', () => {
+    document.body.classList.remove('ctrl-held');
+    document.body.classList.remove('shift-held');
+  });
+
+  document.querySelectorAll('.profile-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.profile-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      profile = btn.dataset.profile;
+    });
+  });
+
+  document.querySelectorAll('.detail-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.detail-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      simplifyTolerance = Number(btn.dataset.tolerance);
+    });
+  });
+
+  document.querySelectorAll('.shape-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      shapeType = btn.dataset.shape;
+    });
+  });
+
+  // ---- Freehand drawing ----
+  const FREEHAND_MIN_DIST = 4; // px
+
+  map.on('mousedown', (e) => {
+    if (mode !== 'freehand') return;
+    if (e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey || e.originalEvent.shiftKey)) return;
+    isDrawingFreehand = true;
+    map.dragging.disable();
+    snapshotForUndo();
+
+    const p = [e.latlng.lat, e.latlng.lng];
+    if (anchors.length > 0) {
+      const prevLatLng = llArr(anchors[anchors.length-1].marker.getLatLng());
+      segments.push({ type: 'freehand', geometry: [prevLatLng, p] });
+    }
+    const newAnchor = createAnchorMarker(p);
+    anchors.push(newAnchor);
+    liveStrokeBuffer = [p];
+    lastFreehandPoint = e.containerPoint;
+    renderRoute();
+  });
+
+  map.on('mousemove', (e) => {
+    if (!isDrawingFreehand) return;
+    if (lastFreehandPoint && e.containerPoint.distanceTo(lastFreehandPoint) < FREEHAND_MIN_DIST) return;
+    lastFreehandPoint = e.containerPoint;
+    liveStrokeBuffer.push([e.latlng.lat, e.latlng.lng]);
+    renderRoute(liveStrokeBuffer);
+  });
+
+  function endFreehand() {
+    if (!isDrawingFreehand) return;
+    isDrawingFreehand = false;
+    map.dragging.enable();
+    if (liveStrokeBuffer && liveStrokeBuffer.length > 1) {
+      const simplified = simplifyLatLngStroke(liveStrokeBuffer, simplifyTolerance);
+      // simplified[0] is the stroke-start point, already an anchor (added on mousedown).
+      // Add a segment + anchor for each subsequent simplified vertex.
+      for (let i = 1; i < simplified.length; i++) {
+        segments.push({ type: 'freehand', geometry: [simplified[i-1], simplified[i]] });
+        anchors.push(createAnchorMarker(simplified[i]));
+      }
+    }
+    liveStrokeBuffer = null;
+    renderRoute();
+  }
+  map.on('mouseup', endFreehand);
+  document.addEventListener('mouseup', endFreehand);
+
+  // ---- Snap-to-roads drawing ----
+  map.on('click', async (e) => {
+    if (mode !== 'snap') return;
+    if (e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey || e.originalEvent.shiftKey)) return;
+    const p = [e.latlng.lat, e.latlng.lng];
+    snapshotForUndo();
+    const newAnchor = createAnchorMarker(p);
+
+    if (anchors.length === 0) {
+      anchors.push(newAnchor);
+      renderRoute();
+      return;
+    }
+
+    const prevLatLng = llArr(anchors[anchors.length-1].marker.getLatLng());
+    anchors.push(newAnchor);
+    const segIdx = segments.length;
+    segments.push({ type: 'snap', profile, geometry: [prevLatLng, p] });
+    renderRoute();
+
+    showToast('Snapping to roads…', 5000);
+    try {
+      segments[segIdx].geometry = await fetchOSRM(prevLatLng, p, profile);
+      renderRoute();
+      toast.classList.remove('show');
+    } catch (err) {
+      showToast('Could not snap that segment — using a straight line instead.');
+      renderRoute();
+    }
+  });
+
+  // ---- Shape drawing ----
+  const SHAPE_MIN_DIST = 4; // px, for freeform throttling
+
+  function clearShapeLivePreview() {
+    if (shapeLivePreview) { map.removeLayer(shapeLivePreview); shapeLivePreview = null; }
+  }
+
+  function updateShapeStatsLive(areaSqm, radiusM) {
+    areaValueEl.textContent = formatArea(areaSqm);
+    if (radiusM != null) {
+      radiusRowEl.style.display = '';
+      radiusValueEl.textContent = formatRadius(radiusM);
+    } else {
+      radiusRowEl.style.display = 'none';
+    }
+  }
+
+  function resetShapeStatsDisplay() {
+    areaValueEl.textContent = '—';
+    radiusRowEl.style.display = 'none';
+  }
+
+  map.on('mousedown', (e) => {
+    if (mode !== 'shapes') return;
+    if (e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey || e.originalEvent.shiftKey)) return;
+    isDrawingShape = true;
+    map.dragging.disable();
+    const start = [e.latlng.lat, e.latlng.lng];
+    shapeDrawStart = start;
+
+    if (shapeType === 'rectangle') {
+      shapeLivePreview = L.rectangle([start, start], {
+        color: '#2f81f7', weight: 2, fillColor: '#2f81f7', fillOpacity: 0.15, dashArray: '5 5', interactive: false
+      }).addTo(map);
+    } else if (shapeType === 'circle') {
+      shapeLivePreview = L.circle(start, {
+        radius: 1, color: '#2f81f7', weight: 2, fillColor: '#2f81f7', fillOpacity: 0.15, dashArray: '5 5', interactive: false
+      }).addTo(map);
+    } else {
+      shapeFreeformBuffer = [start];
+      shapeLivePreview = L.polygon([start], {
+        color: '#2f81f7', weight: 2, fillColor: '#2f81f7', fillOpacity: 0.15, dashArray: '5 5', interactive: false
+      }).addTo(map);
+    }
+    lastShapePoint = e.containerPoint;
+  });
+
+  map.on('mousemove', (e) => {
+    if (!isDrawingShape) return;
+
+    if (shapeType === 'rectangle') {
+      const bounds = L.latLngBounds([shapeDrawStart[0], shapeDrawStart[1]], [e.latlng.lat, e.latlng.lng]);
+      shapeLivePreview.setBounds(bounds);
+      const corners = [
+        [bounds.getSouth(), bounds.getWest()],
+        [bounds.getSouth(), bounds.getEast()],
+        [bounds.getNorth(), bounds.getEast()],
+        [bounds.getNorth(), bounds.getWest()]
+      ];
+      updateShapeStatsLive(polygonAreaSqMeters(corners), null);
+    } else if (shapeType === 'circle') {
+      const r = haversine(shapeDrawStart, [e.latlng.lat, e.latlng.lng]);
+      shapeLivePreview.setRadius(r);
+      updateShapeStatsLive(Math.PI * r * r, r);
+    } else {
+      if (lastShapePoint && e.containerPoint.distanceTo(lastShapePoint) < SHAPE_MIN_DIST) return;
+      lastShapePoint = e.containerPoint;
+      shapeFreeformBuffer.push([e.latlng.lat, e.latlng.lng]);
+      shapeLivePreview.setLatLngs(shapeFreeformBuffer);
+      updateShapeStatsLive(polygonAreaSqMeters(shapeFreeformBuffer), null);
+    }
+  });
+
+  function endShapeDraw() {
+    if (!isDrawingShape) return;
+    isDrawingShape = false;
+    map.dragging.enable();
+
+    if (shapeType === 'rectangle') {
+      const bounds = shapeLivePreview.getBounds();
+      const corners = [
+        [bounds.getSouth(), bounds.getWest()],
+        [bounds.getSouth(), bounds.getEast()],
+        [bounds.getNorth(), bounds.getEast()],
+        [bounds.getNorth(), bounds.getWest()]
+      ];
+      clearShapeLivePreview();
+      const width = haversine(corners[0], corners[1]);
+      const height = haversine(corners[0], corners[3]);
+      if (width > 0.5 && height > 0.5) {
+        snapshotShapesForUndo();
+        addShape({ type: 'rectangle', points: corners });
+      }
+    } else if (shapeType === 'circle') {
+      const radiusM = shapeLivePreview.getRadius();
+      const center = shapeDrawStart;
+      clearShapeLivePreview();
+      if (radiusM > 0.5) {
+        snapshotShapesForUndo();
+        addShape({ type: 'circle', center, radiusM });
+      }
+    } else {
+      const buffer = shapeFreeformBuffer;
+      clearShapeLivePreview();
+      if (buffer && buffer.length > 2) {
+        const simplified = simplifyLatLngStroke(buffer, simplifyTolerance);
+        snapshotShapesForUndo();
+        addShape({ type: 'freeform', points: simplified });
+      }
+      shapeFreeformBuffer = null;
+    }
+
+    resetShapeStatsDisplay();
+    updateButtons();
+  }
+  map.on('mouseup', endShapeDraw);
+  document.addEventListener('mouseup', endShapeDraw);
+
+  // ---------------------------------------------------------------------------
+  // Explore features — official OpenStreetMap API (the same data source as
+  // openstreetmap.org's own "Query features" tool), more reliable for small,
+  // interactive lookups than the public Overpass mirrors.
+  // ---------------------------------------------------------------------------
+  const EXPLORE_TAG_KEYS = ['natural', 'landuse', 'leisure', 'waterway', 'water', 'building',
+                             'amenity', 'tourism', 'shop', 'man_made', 'historic'];
+  const OSM_API_URL = 'https://api.openstreetmap.org/api/0.6/map.json';
+  const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+  const EXPLORE_REQUEST_TIMEOUT_MS = 15000;
+
+  function exploreBBoxAround(lat, lon, radiusM) {
+    const dLat = radiusM / 111320;
+    const dLon = radiusM / (111320 * Math.cos(lat * Math.PI / 180));
+    return [lon - dLon, lat - dLat, lon + dLon, lat + dLat].join(',');
+  }
+
+  function fetchWithTimeout(url, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+  }
+
+  async function fetchOSMBBox(lat, lon, radius) {
+    const bbox = exploreBBoxAround(lat, lon, radius);
+    const url = `${OSM_API_URL}?bbox=${bbox}`;
+    let res;
+    try {
+      res = await fetchWithTimeout(url, EXPLORE_REQUEST_TIMEOUT_MS);
+    } catch (err) {
+      if (err.name === 'AbortError') throw new Error('OpenStreetMap server did not respond within 15 seconds');
+      throw err;
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      if (res.status === 400) throw new Error('Search area is too large \u2014 try a smaller radius');
+      throw new Error(`HTTP ${res.status}${text ? ': ' + text.slice(0, 150) : ''}`);
+    }
+    return res.json();
+  }
+
+  // Relations (e.g. a big lake made of several pieces) are only included in
+  // map.json if ALL of their parts lie within the bbox. If the feature is
+  // bigger than the search radius, it's missing entirely. Fix: fetch each
+  // relation on its own via /full \u2014 this works regardless of size, since
+  // it isn't a bbox call.
+  async function fetchRelationFull(id) {
+    const url = `https://api.openstreetmap.org/api/0.6/relation/${id}/full.json`;
+    const res = await fetchWithTimeout(url, EXPLORE_REQUEST_TIMEOUT_MS);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  async function fetchWayFull(id) {
+    const url = `https://api.openstreetmap.org/api/0.6/way/${id}/full.json`;
+    const res = await fetchWithTimeout(url, EXPLORE_REQUEST_TIMEOUT_MS);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  async function fetchNodeData(id) {
+    const url = `https://api.openstreetmap.org/api/0.6/node/${id}.json`;
+    const res = await fetchWithTimeout(url, EXPLORE_REQUEST_TIMEOUT_MS);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  function normalizeName(s) {
+    return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
+  // Near the centroid of an administrative boundary, look for a settlement
+  // node with the same name \u2014 Nominatim keeps the "town/village" point
+  // linked to (and hidden behind) its municipality boundary result.
+  async function findLinkedSettlement(result) {
+    const lat = parseFloat(result.lat), lon = parseFloat(result.lon);
+    if (Number.isNaN(lat) || Number.isNaN(lon)) return null;
+    const targetName = normalizeName(result.name || (result.display_name || '').split(',')[0]);
+    if (!targetName) return null;
+    try {
+      const data = await fetchOSMBBox(lat, lon, 500);
+      const match = (data.elements || []).find(el =>
+        el.type === 'node' && el.tags &&
+        ['city', 'town', 'village', 'hamlet'].includes(el.tags.place) &&
+        normalizeName(el.tags.name) === targetName
+      );
+      if (!match) return null;
+      return {
+        osm_type: 'node', osm_id: match.id,
+        lat: String(match.lat), lon: String(match.lon),
+        boundingbox: [String(match.lat), String(match.lat), String(match.lon), String(match.lon)],
+        name: match.tags.name, display_name: match.tags.name,
+        category: 'place', type: match.tags.place
+      };
+    } catch (err) {
+      console.warn('Could not look up linked settlement', err);
+      return null;
+    }
+  }
+
+  async function searchByName(text) {
+    const url = `${NOMINATIM_URL}?q=${encodeURIComponent(text)}&format=jsonv2&addressdetails=1&extratags=1&namedetails=1&limit=10&dedupe=0`;
+    const res = await fetchWithTimeout(url, EXPLORE_REQUEST_TIMEOUT_MS);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const results = await res.json();
+
+    const boundaryResults = results.filter(r => r.category === 'boundary' || r.class === 'boundary');
+    const extras = await Promise.all(boundaryResults.map(r => findLinkedSettlement(r)));
+
+    const seen = new Set(results.map(r => `${r.osm_type}${r.osm_id}`));
+    extras.forEach(extra => {
+      if (!extra) return;
+      const key = `${extra.osm_type}${extra.osm_id}`;
+      if (!seen.has(key)) { seen.add(key); results.push(extra); }
+    });
+    return results;
+  }
+
+  // ---- Geometry assembly ----
+  function exploreHasRelevantTags(tags) {
+    return !!tags && EXPLORE_TAG_KEYS.some(k => tags[k]);
+  }
+
+  function explorePrimaryTag(tags) {
+    tags = tags || {};
+    for (const k of EXPLORE_TAG_KEYS) { if (tags[k]) return { key: k, value: tags[k] }; }
+    const rest = Object.keys(tags).filter(k => k !== 'name');
+    if (rest.length) return { key: rest[0], value: tags[rest[0]] };
+    return { key: 'osm', value: 'element' };
+  }
+
+  function exploreIsClosedRing(coords) {
+    if (coords.length < 4) return false;
+    const [x0, y0] = coords[0];
+    const [xn, yn] = coords[coords.length - 1];
+    return x0 === xn && y0 === yn;
+  }
+
+  function exploreWayToCoords(way, nodeMap) {
+    const ids = way.nodes || [];
+    return ids.map(id => nodeMap[id]).filter(Boolean).map(([lat, lon]) => [lon, lat]);
+  }
+
+  function explorePointsEqual(a, b) { return a[0] === b[0] && a[1] === b[1]; }
+
+  // A lake (or forest, field, etc.) is often made of several way segments
+  // that are each individually open \u2014 they only form a closed ring once
+  // joined at their shared endpoints.
+  function exploreAssembleRings(segments) {
+    const remaining = segments.map(s => s.slice());
+    const rings = [];
+    while (remaining.length) {
+      let current = remaining.shift();
+      let merged = true;
+      while (merged && !explorePointsEqual(current[0], current[current.length - 1])) {
+        merged = false;
+        for (let i = 0; i < remaining.length; i++) {
+          const seg = remaining[i];
+          const segStart = seg[0], segEnd = seg[seg.length - 1];
+          const currentEnd = current[current.length - 1];
+          const currentStart = current[0];
+          if (explorePointsEqual(currentEnd, segStart)) current = current.concat(seg.slice(1));
+          else if (explorePointsEqual(currentEnd, segEnd)) current = current.concat(seg.slice(0, -1).reverse());
+          else if (explorePointsEqual(currentStart, segEnd)) current = seg.slice(0, -1).concat(current);
+          else if (explorePointsEqual(currentStart, segStart)) current = seg.slice(1).reverse().concat(current);
+          else continue;
+          remaining.splice(i, 1);
+          merged = true;
+          break;
+        }
+      }
+      rings.push(current);
+    }
+    return rings;
+  }
+
+  function exploreProcessElement(el, nodeMap, wayMap) {
+    if (el.type === 'node') {
+      if (typeof el.lat !== 'number') return null;
+      return { id: 'n' + el.id, type: 'node', geomType: 'Point', coords: [[el.lon, el.lat]], tags: el.tags || {} };
+    }
+    if (el.type === 'way') {
+      const coords = exploreWayToCoords(el, nodeMap);
+      if (coords.length < 2) return null;
+      const closed = exploreIsClosedRing(coords);
+      return { id: 'w' + el.id, type: 'way', geomType: closed ? 'Polygon' : 'LineString', coords: closed ? [coords] : coords, tags: el.tags || {} };
+    }
+    if (el.type === 'relation') {
+      const members = el.members || [];
+      const outerSegments = [];
+      let missing = 0;
+      members.forEach(m => {
+        if (m.type !== 'way') return;
+        if (m.role && m.role !== 'outer' && m.role !== '') return; // holes ignored for simplicity
+        const way = wayMap[m.ref];
+        if (!way) { missing++; return; }
+        const coords = exploreWayToCoords(way, nodeMap);
+        if (coords.length >= 2) outerSegments.push(coords);
+      });
+      if (!outerSegments.length) return null;
+      const rings = exploreAssembleRings(outerSegments);
+      const parts = rings.map(ring => {
+        const closed = exploreIsClosedRing(ring);
+        return { type: closed ? 'Polygon' : 'LineString', coords: closed ? [ring] : ring };
+      });
+      if (!parts.length) return null;
+      return { id: 'r' + el.id, type: 'relation', geomType: 'Multi', parts, tags: el.tags || {}, incomplete: missing > 0 };
+    }
+    return null;
+  }
+
+  async function exploreBuildFeatureFromSearchResult(result) {
+    const osmType = result.osm_type;
+    const osmId = Number(result.osm_id);
+
+    if (osmType === 'node') {
+      const data = await fetchNodeData(osmId);
+      const el = (data.elements || []).find(e => e.type === 'node' && e.id === osmId);
+      if (!el) return null;
+      return { id: 'n' + el.id, type: 'node', geomType: 'Point', coords: [[el.lon, el.lat]], tags: el.tags || {} };
+    }
+    if (osmType === 'way') {
+      const data = await fetchWayFull(osmId);
+      const elements = data.elements || [];
+      const nodeMap = {};
+      elements.forEach(e => { if (e.type === 'node') nodeMap[e.id] = [e.lat, e.lon]; });
+      const way = elements.find(e => e.type === 'way' && e.id === osmId);
+      if (!way) return null;
+      const coords = exploreWayToCoords(way, nodeMap);
+      if (coords.length < 2) return null;
+      const closed = exploreIsClosedRing(coords);
+      return { id: 'w' + way.id, type: 'way', geomType: closed ? 'Polygon' : 'LineString', coords: closed ? [coords] : coords, tags: way.tags || {} };
+    }
+    if (osmType === 'relation') {
+      const data = await fetchRelationFull(osmId);
+      const elements = data.elements || [];
+      const nodeMap = {}, wayMap = {};
+      elements.forEach(e => {
+        if (e.type === 'node') nodeMap[e.id] = [e.lat, e.lon];
+        if (e.type === 'way') wayMap[e.id] = e;
+      });
+      const relEl = elements.find(e => e.type === 'relation' && e.id === osmId);
+      if (!relEl) return null;
+      return exploreProcessElement(relEl, nodeMap, wayMap);
+    }
+    return null;
+  }
+
+  // ---- Rendering ----
+  const EXPLORE_COLORS = { line: '#7d8590', fill: '#7d8590', selectedLine: '#e6007e', selectedFill: '#e6007e' };
+  const EXPLORE_HOVER = { color: '#ffd60a', weight: 5 };
+
+  function exploreStyleFor(selected, hovered) {
+    if (hovered) return { color: EXPLORE_HOVER.color, weight: EXPLORE_HOVER.weight, fillColor: selected ? EXPLORE_COLORS.selectedFill : EXPLORE_COLORS.fill, fillOpacity: 0.5 };
+    return selected
+      ? { color: EXPLORE_COLORS.selectedLine, weight: 3, fillColor: EXPLORE_COLORS.selectedFill, fillOpacity: 0.4 }
+      : { color: EXPLORE_COLORS.line, weight: 2, fillColor: EXPLORE_COLORS.fill, fillOpacity: 0.2 };
+  }
+
+  function explorePointStyle(selected, hovered) {
+    if (hovered) return { radius: 8, color: EXPLORE_HOVER.color, weight: 3, fillColor: selected ? EXPLORE_COLORS.selectedFill : EXPLORE_COLORS.fill, fillOpacity: 0.9 };
+    return selected
+      ? { radius: 6, color: EXPLORE_COLORS.selectedLine, weight: 2, fillColor: EXPLORE_COLORS.selectedFill, fillOpacity: 0.9 }
+      : { radius: 5, color: EXPLORE_COLORS.line, weight: 2, fillColor: EXPLORE_COLORS.fill, fillOpacity: 0.8 };
+  }
+
+  function exploreBuildLayer(f) {
+    const sel = exploreSelectedIds.has(f.id);
+    if (f.geomType === 'Point') {
+      const [lon, lat] = f.coords[0];
+      return L.circleMarker([lat, lon], explorePointStyle(sel, false));
+    }
+    if (f.geomType === 'LineString') {
+      return L.polyline(f.coords.map(c => [c[1], c[0]]), exploreStyleFor(sel, false));
+    }
+    if (f.geomType === 'Polygon') {
+      return L.polygon(f.coords[0].map(c => [c[1], c[0]]), exploreStyleFor(sel, false));
+    }
+    if (f.geomType === 'Multi') {
+      const subLayers = f.parts.map(p => {
+        const ring = p.type === 'Polygon' ? p.coords[0] : p.coords;
+        const latlngs = ring.map(c => [c[1], c[0]]);
+        return p.type === 'Polygon' ? L.polygon(latlngs, exploreStyleFor(sel, false)) : L.polyline(latlngs, exploreStyleFor(sel, false));
+      });
+      return L.featureGroup(subLayers);
+    }
+    return null;
+  }
+
+  function exploreRefreshLayerStyle(f) {
+    const layer = exploreLayerById[f.id];
+    if (!layer) return;
+    const sel = exploreSelectedIds.has(f.id);
+    const hov = exploreHoveredId === f.id;
+    if (layer instanceof L.LayerGroup) layer.eachLayer(l => l.setStyle(exploreStyleFor(sel, hov)));
+    else if (layer.setStyle && f.geomType !== 'Point') layer.setStyle(exploreStyleFor(sel, hov));
+    else if (f.geomType === 'Point') layer.setStyle(explorePointStyle(sel, hov));
+  }
+
+  function exploreGlyphFor(geomType) {
+    if (geomType === 'Point') return { char: '\u25CF', cls: 'pt' };
+    if (geomType === 'LineString') return { char: '\u2571', cls: 'ln' };
+    return { char: '\u25B2', cls: 'pg' };
+  }
+
+  function exploreLabelFor(f) {
+    const primary = explorePrimaryTag(f.tags);
+    const name = f.tags.name || String(primary.value).replace(/_/g, ' ');
+    return { name, tagLine: primary.key + ' = ' + primary.value };
+  }
+
+  function exploreMatchesTypeFilter(f) {
+    if (f.geomType === 'Point') return exploreTypeFilters.point;
+    if (f.geomType === 'LineString') return exploreTypeFilters.line;
+    if (f.geomType === 'Polygon') return exploreTypeFilters.polygon;
+    if (f.geomType === 'Multi') return f.parts.some(p => p.type === 'Polygon' ? exploreTypeFilters.polygon : exploreTypeFilters.line);
+    return true;
+  }
+
+  function exploreToggleSelection(f) {
+    if (exploreSelectedIds.has(f.id)) exploreSelectedIds.delete(f.id); else exploreSelectedIds.add(f.id);
+    exploreRefreshLayerStyle(f);
+    exploreUpdateActionState();
+    exploreRenderList();
+  }
+
+  function exploreAttachClickHandler(layer, f) {
+    const handler = () => exploreToggleSelection(f);
+    if (layer instanceof L.LayerGroup) layer.eachLayer(l => l.on('click', handler));
+    else if (layer.on) layer.on('click', handler);
+  }
+
+  // ---- List panel ----
+  function exploreRenderList() {
+    resultsListEl.innerHTML = '';
+    const visible = exploreFeatures.filter(exploreMatchesTypeFilter);
+    if (!exploreFeatures.length) {
+      resultsListEl.innerHTML = `<div class="result-empty">No tagged features found in this radius. Try a larger radius or a different spot.</div>`;
+      return;
+    }
+    if (!visible.length) {
+      resultsListEl.innerHTML = `<div class="result-empty">${exploreFeatures.length} feature${exploreFeatures.length === 1 ? '' : 's'} found, but none match the type filters above.</div>`;
+      return;
+    }
+    visible.forEach(f => {
+      const { name, tagLine } = exploreLabelFor(f);
+      const g = exploreGlyphFor(f.geomType);
+      const row = document.createElement('div');
+      row.className = 'result-item' + (exploreSelectedIds.has(f.id) ? ' selected' : '');
+      row.innerHTML = `
+        <input type="checkbox" ${exploreSelectedIds.has(f.id) ? 'checked' : ''}>
+        <span class="result-glyph ${g.cls}">${g.char}</span>
+        <div class="result-text">
+          <div class="result-name"></div>
+          <div class="result-tag"></div>
+        </div>`;
+      row.querySelector('.result-name').textContent = name;
+      row.querySelector('.result-tag').textContent = tagLine + ' \u00b7 ' + (f.geomType === 'Point' ? 'point' : f.geomType === 'LineString' ? 'line' : 'area');
+      const checkbox = row.querySelector('input');
+      const toggle = () => exploreToggleSelection(f);
+      checkbox.addEventListener('click', e => { e.stopPropagation(); toggle(); });
+      row.addEventListener('click', toggle);
+      row.addEventListener('mouseenter', () => {
+        exploreHoveredId = f.id;
+        exploreRefreshLayerStyle(f);
+        const layer = exploreLayerById[f.id];
+        if (layer && layer.bringToFront) layer.bringToFront();
+      });
+      row.addEventListener('mouseleave', () => {
+        if (exploreHoveredId === f.id) exploreHoveredId = null;
+        exploreRefreshLayerStyle(f);
+      });
+      resultsListEl.appendChild(row);
+    });
+  }
+
+  function exploreUpdateActionState() {
+    const visibleCount = exploreFeatures.filter(exploreMatchesTypeFilter).length;
+    selectAllBtn.disabled = visibleCount === 0;
+    selectNoneBtn.disabled = exploreSelectedIds.size === 0;
+    exportFeaturesBtn.disabled = exploreSelectedIds.size === 0;
+  }
+
+  function exploreResetState() {
+    exploreResultsLayer.clearLayers();
+    exploreLayerById = {};
+    exploreFeatures = [];
+    exploreSelectedIds.clear();
+    exploreUpdateActionState();
+  }
+
+  function exploreApplyTypeFilters() {
+    exploreFeatures.forEach(f => {
+      const layer = exploreLayerById[f.id];
+      if (!layer) return;
+      const show = exploreMatchesTypeFilter(f);
+      if (show && !exploreResultsLayer.hasLayer(layer)) exploreResultsLayer.addLayer(layer);
+      if (!show && exploreResultsLayer.hasLayer(layer)) exploreResultsLayer.removeLayer(layer);
+    });
+    exploreRenderList();
+    exploreUpdateActionState();
+  }
+
+  // ---- Elements + panel wiring ----
+  const radiusRangeEl = document.getElementById('radius-range');
+  const radiusRangeValueEl = document.getElementById('radius-range-value');
+  const filterPointEl = document.getElementById('filter-point');
+  const filterLineEl = document.getElementById('filter-line');
+  const filterPolygonEl = document.getElementById('filter-polygon');
+  const nameSearchInput = document.getElementById('name-search-input');
+  const nameSearchBtn = document.getElementById('name-search-btn');
+  const exploreStatusEl = document.getElementById('explore-status');
+  const resultsListEl = document.getElementById('results-list');
+  const selectAllBtn = document.getElementById('select-all-btn');
+  const selectNoneBtn = document.getElementById('select-none-btn');
+  const exportFeaturesBtn = document.getElementById('export-features-btn');
+
+  radiusRangeEl.addEventListener('input', () => {
+    exploreRadius = Number(radiusRangeEl.value);
+    radiusRangeValueEl.textContent = exploreRadius + ' m';
+  });
+  [filterPointEl, filterLineEl, filterPolygonEl].forEach(el => {
+    el.addEventListener('change', () => {
+      exploreTypeFilters.point = filterPointEl.checked;
+      exploreTypeFilters.line = filterLineEl.checked;
+      exploreTypeFilters.polygon = filterPolygonEl.checked;
+      exploreApplyTypeFilters();
+    });
+  });
+  selectAllBtn.addEventListener('click', () => {
+    exploreFeatures.filter(exploreMatchesTypeFilter).forEach(f => { exploreSelectedIds.add(f.id); exploreRefreshLayerStyle(f); });
+    exploreRenderList();
+    exploreUpdateActionState();
+  });
+  selectNoneBtn.addEventListener('click', () => {
+    exploreSelectedIds.clear();
+    exploreFeatures.forEach(f => exploreRefreshLayerStyle(f));
+    exploreRenderList();
+    exploreUpdateActionState();
+  });
+
+  async function runFeatureSearchAt(lat, lng) {
+    const token = ++exploreRequestToken;
+    exploreStatusEl.textContent = 'Searching\u2026';
+    exploreResetState();
+
+    if (exploreSearchMarker) map.removeLayer(exploreSearchMarker);
+    if (exploreSearchRing) map.removeLayer(exploreSearchRing);
+    exploreSearchMarker = L.circleMarker([lat, lng], { radius: 4, color: '#ffd60a', weight: 2, fillColor: '#ffd60a', fillOpacity: 1, interactive: false }).addTo(map);
+    exploreSearchRing = L.circle([lat, lng], { radius: exploreRadius, color: '#ffd60a', weight: 1.5, dashArray: '4 5', fill: false, interactive: false }).addTo(map);
+
+    resultsListEl.innerHTML = `<div class="result-empty">Querying OpenStreetMap\u2026</div>`;
+
+    try {
+      const data = await fetchOSMBBox(lat, lng, exploreRadius);
+      if (token !== exploreRequestToken) return;
+
+      const elements = data.elements || [];
+      const nodeMap = {}, wayMap = {};
+      elements.forEach(el => { if (el.type === 'node') nodeMap[el.id] = [el.lat, el.lon]; });
+      elements.forEach(el => { if (el.type === 'way') wayMap[el.id] = el; });
+
+      const relationEls = elements.filter(el => el.type === 'relation' && exploreHasRelevantTags(el.tags));
+      if (relationEls.length) exploreStatusEl.textContent = `Got base data, fetching ${relationEls.length} relation(s)\u2026`;
+      const fullResults = await Promise.allSettled(relationEls.map(el => fetchRelationFull(el.id)));
+      fullResults.forEach((result, i) => {
+        if (result.status !== 'fulfilled') {
+          console.warn('Could not fetch full relation', relationEls[i].id, result.reason);
+          return;
+        }
+        (result.value.elements || []).forEach(el2 => {
+          if (el2.type === 'node') nodeMap[el2.id] = [el2.lat, el2.lon];
+          if (el2.type === 'way') wayMap[el2.id] = el2;
+        });
+      });
+      if (token !== exploreRequestToken) return;
+
+      const seen = new Set();
+      exploreFeatures = elements
+        .filter(el => exploreHasRelevantTags(el.tags))
+        .map(el => exploreProcessElement(el, nodeMap, wayMap))
+        .filter(f => f && !seen.has(f.id) && seen.add(f.id));
+
+      let incompleteCount = 0;
+      exploreFeatures.forEach(f => {
+        const layer = exploreBuildLayer(f);
+        if (!layer) return;
+        exploreLayerById[f.id] = layer;
+        exploreAttachClickHandler(layer, f);
+        if (exploreMatchesTypeFilter(f)) exploreResultsLayer.addLayer(layer);
+        const { name, tagLine } = exploreLabelFor(f);
+        if (layer.bindPopup) layer.bindPopup(`<strong>${escapeXML(name)}</strong><br>${escapeXML(tagLine)}`);
+        if (f.incomplete) incompleteCount++;
+      });
+
+      exploreStatusEl.textContent = `${exploreFeatures.length} feature${exploreFeatures.length === 1 ? '' : 's'} found`;
+      showToast(incompleteCount
+        ? `${exploreFeatures.length} feature(s) found (${incompleteCount} incomplete)`
+        : `${exploreFeatures.length} feature(s) found`);
+      exploreRenderList();
+      exploreUpdateActionState();
+    } catch (err) {
+      if (token !== exploreRequestToken) return;
+      console.error('OSM API error:', err);
+      exploreStatusEl.textContent = 'Search failed';
+      resultsListEl.innerHTML = `<div class="result-empty">The search failed (${escapeXML(String(err.message || err))}). Wait a moment and click again.</div>`;
+    }
+  }
+
+  async function runNameSearch() {
+    const query = nameSearchInput.value.trim();
+    if (!query) return;
+    const token = ++exploreRequestToken;
+
+    if (exploreSearchMarker) { map.removeLayer(exploreSearchMarker); exploreSearchMarker = null; }
+    if (exploreSearchRing) { map.removeLayer(exploreSearchRing); exploreSearchRing = null; }
+    exploreResetState();
+
+    exploreStatusEl.textContent = `Searching for "${query}"\u2026`;
+    resultsListEl.innerHTML = `<div class="result-empty">Searching for "${escapeXML(query)}"\u2026</div>`;
+
+    try {
+      const results = await searchByName(query);
+      if (token !== exploreRequestToken) return;
+
+      if (!results.length) {
+        exploreStatusEl.textContent = 'Nothing found';
+        resultsListEl.innerHTML = `<div class="result-empty">No results for "${escapeXML(query)}". Try a different spelling or a broader name.</div>`;
+        return;
+      }
+
+      exploreStatusEl.textContent = `Building ${results.length} result(s)\u2026`;
+
+      try {
+        const bboxBounds = results
+          .filter(r => Array.isArray(r.boundingbox) && r.boundingbox.length === 4)
+          .map(r => r.boundingbox.map(Number))
+          .reduce((acc, [south, north, west, east]) => {
+            const b = L.latLngBounds([south, west], [north, east]);
+            return acc ? acc.extend(b) : b;
+          }, null);
+        if (bboxBounds) map.fitBounds(bboxBounds, { maxZoom: 14, padding: [30, 30] });
+      } catch (err) { console.warn('Could not fit map to bounding box', err); }
+
+      const built = await Promise.all(results.map(r =>
+        exploreBuildFeatureFromSearchResult(r).catch(err => {
+          console.warn('Could not build feature for search result', r, err);
+          return null;
+        })
+      ));
+      if (token !== exploreRequestToken) return;
+
+      const seen = new Set();
+      exploreFeatures = built.filter(f => f && !seen.has(f.id) && seen.add(f.id));
+
+      exploreFeatures.forEach(f => {
+        const layer = exploreBuildLayer(f);
+        if (!layer) return;
+        exploreLayerById[f.id] = layer;
+        exploreAttachClickHandler(layer, f);
+        if (exploreMatchesTypeFilter(f)) exploreResultsLayer.addLayer(layer);
+        const { name, tagLine } = exploreLabelFor(f);
+        if (layer.bindPopup) layer.bindPopup(`<strong>${escapeXML(name)}</strong><br>${escapeXML(tagLine)}`);
+      });
+
+      const allLayers = Object.values(exploreLayerById);
+      if (allLayers.length) {
+        try {
+          const group = L.featureGroup(allLayers);
+          map.fitBounds(group.getBounds(), { maxZoom: 14, padding: [30, 30] });
+        } catch (err) { console.warn('Could not fit map to results', err); }
+      }
+
+      exploreStatusEl.textContent = `${exploreFeatures.length} result(s)`;
+      exploreRenderList();
+      exploreUpdateActionState();
+    } catch (err) {
+      if (token !== exploreRequestToken) return;
+      console.error('Name search error:', err);
+      exploreStatusEl.textContent = 'Search error';
+      resultsListEl.innerHTML = `<div class="result-empty">The search failed (${escapeXML(String(err.message || err))}).</div>`;
+    }
+  }
+
+  nameSearchBtn.addEventListener('click', runNameSearch);
+  nameSearchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runNameSearch(); });
+
+  map.on('click', (e) => {
+    const oe = e.originalEvent;
+    if (oe && (oe.ctrlKey || oe.metaKey)) return; // Ctrl/Cmd is reserved for deleting points/shapes
+    const shiftHeld = oe && oe.shiftKey;
+    if (mode !== 'navigate' && !shiftHeld) return;
+    runFeatureSearchAt(e.latlng.lat, e.latlng.lng);
+  });
+
+  function exportSelectedFeaturesAsKML() {
+    const selected = exploreFeatures.filter(f => exploreSelectedIds.has(f.id));
+    if (!selected.length) return;
+
+    function coordsToKML(coords) { return coords.map(c => c[0] + ',' + c[1] + ',0').join(' '); }
+    function featureToKMLGeometry(f) {
+      if (f.geomType === 'Point') return `<Point><coordinates>${coordsToKML(f.coords)}</coordinates></Point>`;
+      if (f.geomType === 'LineString') return `<LineString><tessellate>1</tessellate><coordinates>${coordsToKML(f.coords)}</coordinates></LineString>`;
+      if (f.geomType === 'Polygon') return `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKML(f.coords[0])}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
+      if (f.geomType === 'Multi') {
+        const geoms = f.parts.map(p => {
+          if (p.type === 'Polygon') return `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coordsToKML(p.coords[0])}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
+          return `<LineString><tessellate>1</tessellate><coordinates>${coordsToKML(p.coords)}</coordinates></LineString>`;
+        }).join('');
+        return `<MultiGeometry>${geoms}</MultiGeometry>`;
+      }
+      return '';
+    }
+
+    const placemarks = selected.map(f => {
+      const { name } = exploreLabelFor(f);
+      const descLines = Object.entries(f.tags || {}).map(([k, v]) => `${escapeXML(k)}: ${escapeXML(v)}`);
+      return `  <Placemark>
+    <name>${escapeXML(name)}</name>
+    <description>${descLines.join('&#10;')}</description>
+    ${featureToKMLGeometry(f)}
+  </Placemark>`;
+    }).join('\n');
+
+    const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+  <name>OSM feature export</name>
+${placemarks}
+</Document>
+</kml>`;
+
+    const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
+    const url = URL.createObjectURL(blob);
+    const filename = selected.length === 1 ? `${slugify(exploreLabelFor(selected[0]).name)}.kml` : 'osm_features_export.kml';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${filename}`);
+  }
+
+  exportFeaturesBtn.addEventListener('click', exportSelectedFeaturesAsKML);
+
+
+  // ---- Export ----
+  exportBtn.addEventListener('click', () => {
+    const allRoutes = completedRoutes.map(r => r.points);
+    if (currentFullRoute.length > 1) allRoutes.push(currentFullRoute);
+    if (allRoutes.length === 0 && shapes.length === 0) return;
+
+    const routePlacemarks = allRoutes.map((pts, i) => {
+      const coordsStr = pts.map(p => `${p[1]},${p[0]},0`).join(' ');
+      return `    <Placemark>
+      <name>Route ${i + 1}</name>
+      <styleUrl>#routeStyle</styleUrl>
+      <LineString>
+        <tessellate>1</tessellate>
+        <altitudeMode>clampToGround</altitudeMode>
+        <coordinates>${coordsStr}</coordinates>
+      </LineString>
+    </Placemark>`;
+    }).join('\n');
+
+    const shapePlacemarks = shapes.map((s, i) => {
+      let ring, label;
+      if (s.type === 'circle') {
+        ring = circleToPolygon(s.center, s.radiusM, 72);
+        label = `Circle ${i + 1} (r ${formatRadius(s.radiusM)}, ${formatArea(s.areaSqM)})`;
+      } else {
+        ring = s.points.slice();
+        const first = ring[0], last = ring[ring.length - 1];
+        if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+        label = `${s.type === 'rectangle' ? 'Rectangle' : 'Shape'} ${i + 1} (${formatArea(s.areaSqM)})`;
+      }
+      const coordsStr = ring.map(p => `${p[1]},${p[0]},0`).join(' ');
+      return `    <Placemark>
+      <name>${label}</name>
+      <styleUrl>#shapeStyle</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>${coordsStr}</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>`;
+    }).join('\n');
+
+    const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Routes and Shapes</name>
+    <Style id="routeStyle">
+      <LineStyle>
+        <color>ff7900e6</color>
+        <width>4</width>
+      </LineStyle>
+    </Style>
+    <Style id="shapeStyle">
+      <LineStyle>
+        <color>fff7812f</color>
+        <width>2</width>
+      </LineStyle>
+      <PolyStyle>
+        <color>4df7812f</color>
+      </PolyStyle>
+    </Style>
+${routePlacemarks}${routePlacemarks && shapePlacemarks ? '\n' : ''}${shapePlacemarks}
+  </Document>
+</kml>`;
+    const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'route.kml';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    const parts = [];
+    if (allRoutes.length) parts.push(`${allRoutes.length} route${allRoutes.length > 1 ? 's' : ''}`);
+    if (shapes.length) parts.push(`${shapes.length} shape${shapes.length > 1 ? 's' : ''}`);
+    showToast(`Downloaded route.kml (${parts.join(', ')})`);
+  });
+
+  renderRoute();
+</script>
+
+</body>
+</html>
